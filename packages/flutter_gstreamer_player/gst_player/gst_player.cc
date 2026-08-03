@@ -68,6 +68,15 @@ void GstPlayer::play(const gchar* pipelineString) {
 }
 
 void GstPlayer::freeGst(void) {
+  // Stop new-sample callbacks BEFORE tearing the sink down, so the streaming
+  // thread cannot run newSample() against a half-freed sink. That race crashed
+  // the app with a "GST_IS_APP_SINK assertion failed" spam followed by SIGSEGV
+  // whenever the pipeline was disposed (e.g. leaving the page or rebuilding the
+  // preview widget).
+  if (sink_ != nullptr) {
+    gst_app_sink_set_emit_signals(GST_APP_SINK(sink_), FALSE);
+    g_signal_handlers_disconnect_by_data(sink_, this);
+  }
   if (pipeline != nullptr) {
     gst_element_set_state(pipeline, GST_STATE_NULL);
     gst_object_unref(pipeline);
