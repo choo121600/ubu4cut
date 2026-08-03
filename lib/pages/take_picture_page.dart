@@ -436,7 +436,22 @@ class _TakePicturePageState extends State<TakePicturePage>
       //  * Request framerate=40/1: the imx219 binned mode tops out near 37fps
       //    (50/1 stalls) and without an explicit cap libcamera settles at
       //    ~28fps. Measured on-device: 28 -> 37fps, still full FOV.
-      return '''libcamerasrc ! video/x-raw,format=NV12,width=1640,height=1232,framerate=40/1 ! videoscale ! video/x-raw,format=NV12,width=640,height=480 ! videoconvert ! video/x-raw,format=RGBA,width=640,height=480 ! appsink name=sink emit-signals=true sync=false max-buffers=1 drop=true''';
+      //  * ISP controls run in the sensor/ISP, so they shape BOTH the live
+      //    preview and the captured photo: sharpen + brighten for a crisp,
+      //    bright, iPhone-like base. All runtime-tunable via env so the look can
+      //    be dialed in without a rebuild.
+      final Map<String, String> env = Platform.environment;
+      final String sharpness = env['BOOTH_CAM_SHARPNESS'] ?? '2.0';
+      final String brightness = env['BOOTH_CAM_BRIGHTNESS'] ?? '0.06';
+      final String ev = env['BOOTH_CAM_EV'] ?? '0.3';
+      final String contrast = env['BOOTH_CAM_CONTRAST'] ?? '1.05';
+      final String saturation = env['BOOTH_CAM_SATURATION'] ?? '1.05';
+      return 'libcamerasrc brightness=$brightness contrast=$contrast '
+          'saturation=$saturation sharpness=$sharpness exposure-value=$ev ! '
+          'video/x-raw,format=NV12,width=1640,height=1232,framerate=40/1 ! '
+          'videoscale ! video/x-raw,format=NV12,width=640,height=480 ! '
+          'videoconvert ! video/x-raw,format=RGBA,width=640,height=480 ! '
+          'appsink name=sink emit-signals=true sync=false max-buffers=1 drop=true';
     }
     // USB UVC (v4l2).
     return '''v4l2src device=$device ! video/x-raw,width=640,height=480,framerate=30/1 ! videoconvert ! video/x-raw,format=RGBA ! appsink name=sink emit-signals=true sync=false max-buffers=1 drop=true''';

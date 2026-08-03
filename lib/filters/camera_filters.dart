@@ -21,6 +21,17 @@ const List<CameraFilter> kCameraFilters = <CameraFilter>[
       0, 0, 0, 1, 0,
     ]),
   ),
+  // Portrait — iPhone-style grade: vibrant, warm skin with a soft glow. Pairs
+  // with the ISP sharpening for that crisp, bright portrait feel.
+  CameraFilter(
+    'Portrait',
+    ColorFilter.matrix(<double>[
+      1.127, -0.088, -0.009, 0, 6, //
+      -0.026, 1.034, -0.009, 0, 5, //
+      -0.025, -0.083, 1.078, 0, 3, //
+      0, 0, 0, 1, 0,
+    ]),
+  ),
   // Radiant — the bright, airy booth look: lifts shadows, warms skin a touch,
   // and mixes a little cross-channel in to smooth out blotchy skin tones.
   CameraFilter(
