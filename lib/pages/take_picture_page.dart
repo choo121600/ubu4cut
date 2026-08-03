@@ -243,45 +243,49 @@ class _TakePicturePageState extends State<TakePicturePage>
   }
 
   Widget _buildFilterBar() {
-    return SizedBox(
-      height: 72,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        shrinkWrap: true,
-        physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        itemCount: kCameraFilters.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 12),
-        itemBuilder: (context, i) {
-          final bool selected = i == _filterIndex;
-          return GestureDetector(
-            onTap: () => setState(() => _filterIndex = i),
-            child: Container(
-              alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(horizontal: 28),
-              decoration: BoxDecoration(
-                color: selected
-                    ? kBoothAccent
-                    : Colors.white.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(
-                  color: selected
-                      ? Colors.white
-                      : Colors.white.withValues(alpha: 0.35),
-                  width: selected ? 2 : 1.5,
-                ),
-              ),
-              child: Text(
-                kCameraFilters[i].name,
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 24,
-                  fontWeight: selected ? FontWeight.bold : FontWeight.w500,
-                ),
-              ),
-            ),
-          );
-        },
+    // A non-scrolling Wrap, not a horizontal ListView: the chips fit across the
+    // screen, and a scroll view puts a horizontal-drag recognizer in the gesture
+    // arena that steals taps from the chips on the jittery touchscreen (only the
+    // chips felt unresponsive; buttons outside any scrollable were fine).
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        spacing: 12,
+        runSpacing: 12,
+        children: [
+          for (int i = 0; i < kCameraFilters.length; i++) _buildFilterChip(i),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFilterChip(int i) {
+    final bool selected = i == _filterIndex;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => setState(() => _filterIndex = i),
+      child: Container(
+        height: 72,
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 28),
+        decoration: BoxDecoration(
+          color: selected ? kBoothAccent : Colors.white.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color:
+                selected ? Colors.white : Colors.white.withValues(alpha: 0.35),
+            width: selected ? 2 : 1.5,
+          ),
+        ),
+        child: Text(
+          kCameraFilters[i].name,
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 24,
+            fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+          ),
+        ),
       ),
     );
   }
