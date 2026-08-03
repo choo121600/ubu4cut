@@ -22,12 +22,22 @@ class _TakePicturePageState extends State<TakePicturePage>
   // Preview (and captured photo) box. Tunable at runtime via env so the framing
   // can be dialed in without a rebuild — a wider box crops less of the camera's
   // 4:3 field of view. Large 3:4 portrait default so the live view is prominent.
-  static final double kPreviewWidth =
+  static final double _kPortraitW =
       double.tryParse(Platform.environment['BOOTH_PREVIEW_WIDTH'] ?? '') ??
           660.0;
-  static final double kPreviewHeight =
+  static final double _kPortraitH =
       double.tryParse(Platform.environment['BOOTH_PREVIEW_HEIGHT'] ?? '') ??
           880.0;
+  // Landscape single-cut shows the sensor's native 4:3 with no side crop.
+  static final double _kLandscapeW =
+      double.tryParse(Platform.environment['BOOTH_PREVIEW_LS_WIDTH'] ?? '') ??
+          960.0;
+  static final double _kLandscapeH =
+      double.tryParse(Platform.environment['BOOTH_PREVIEW_LS_HEIGHT'] ?? '') ??
+          720.0;
+
+  double get kPreviewWidth => _landscape ? _kLandscapeW : _kPortraitW;
+  double get kPreviewHeight => _landscape ? _kLandscapeH : _kPortraitH;
 
   final ImageController imageController = Get.put(ImageController());
   final GlobalKey cameraKey = GlobalKey();
@@ -35,6 +45,7 @@ class _TakePicturePageState extends State<TakePicturePage>
   Timer? _timer;
   int _picturesTaken = 0;
   int? _selectedType;
+  bool _landscape = false;
   bool _takingPicture = false;
   bool _cameraInitialized = false;
   String? _cameraError;
@@ -48,7 +59,15 @@ class _TakePicturePageState extends State<TakePicturePage>
       vsync: this,
       duration: const Duration(milliseconds: 300),
     );
-    _selectedType = Get.arguments as int?;
+    final dynamic args = Get.arguments;
+    if (args is Map) {
+      _selectedType = args['cuts'] as int?;
+      _landscape = args['landscape'] == true;
+    } else if (args is int) {
+      _selectedType = args;
+    }
+    imageController.cuts = _selectedType ?? 1;
+    imageController.landscape = _landscape;
     imageController.reset(); // start each capture session with a clean slate
     _initializeCamera();
   }

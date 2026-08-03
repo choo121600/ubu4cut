@@ -2,151 +2,63 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-Future<ByteData> createOverlayImage({
-  required ByteData backgroundImage,
-  required List<ByteData> overlayImages,
-  double firstRowTopSpacing = 0, // row 1 top
-  double firstColumnLeftSpacing = 0, // column 1 left
-  double secondColumnLeftSpacing = 0, // column 2 left
-  double secondRowTopSpacing = 0, // row 2 top
+import '../frames/booth_frames.dart';
+
+/// Composites captured [photos] behind [frameImage]'s transparent windows.
+///
+/// Each photo is cover-cropped into its [slots] rectangle first, then the frame
+/// PNG is painted on top so its opaque border, header text and mascots sit over
+/// the photo edges (the knocked-out windows reveal the photos beneath). The
+/// output matches the frame's own pixel size (e.g. 1200x1800 portrait,
+/// 1800x1200 landscape).
+Future<ByteData> createFramedImage({
+  required ByteData frameImage,
+  required List<ByteData> photos,
+  required List<FrameSlot> slots,
 }) async {
-  final ui.Image background =
-      await _decodeImageFromList(backgroundImage.buffer.asUint8List());
-
-  final double maxWidth = background.width.toDouble();
-  final double maxHeight = background.height.toDouble();
-
-  final ui.Image combinedImage = await _drawImages(
-    background: background,
-    overlayImages: overlayImages,
-    maxWidth: maxWidth,
-    maxHeight: maxHeight,
-    firstRowTopSpacing: firstRowTopSpacing,
-    firstColumnLeftSpacing: firstColumnLeftSpacing,
-    secondColumnLeftSpacing: secondColumnLeftSpacing,
-    secondRowTopSpacing: secondRowTopSpacing,
-  );
-
-  final ByteData byteData = await _imageToByteData(combinedImage);
-  return byteData;
-}
-
-const int _kSinglePhotoWidth = 1080;
-const int _kSinglePhotoHeight = 1440;
-
-Future<ui.Image> _drawImages({
-  required ui.Image background,
-  required List<ByteData> overlayImages,
-  required double maxWidth,
-  required double maxHeight,
-  required double firstRowTopSpacing, // row 1 top
-  required double firstColumnLeftSpacing, // column 1 left
-  required double secondColumnLeftSpacing, // column 2 left
-  required double secondRowTopSpacing, // row 2 top
-}) async {
+  final ui.Image frame = await _decode(frameImage.buffer.asUint8List());
   final ui.PictureRecorder recorder = ui.PictureRecorder();
   final ui.Canvas canvas = ui.Canvas(recorder);
+  final Paint paint = Paint()..filterQuality = FilterQuality.high;
 
-  // Draw background
-  canvas.drawImage(background, Offset.zero, Paint());
-
-  final double overlayWidth = background.width / 2;
-  final double overlayHeight = background.height / 2;
-
-  double startX = firstColumnLeftSpacing;
-  double startY = firstRowTopSpacing;
-  int colCount = 2;
-
-  if (overlayImages.length == 1) {
-    final ByteData overlayData = overlayImages[0];
-    final ui.Image overlay =
-        await _decodeImageFromList(overlayData.buffer.asUint8List());
-    final ui.Image resizedOverlay =
-        await _resizeImage(overlay, _kSinglePhotoWidth, _kSinglePhotoHeight);
-
-    final double overlayX = startX;
-    final double overlayY = startY;
-
-    // Draw overlay
-    canvas.drawImage(
-      resizedOverlay,
-      Offset(overlayX, overlayY),
-      Paint(),
+  final int n = photos.length < slots.length ? photos.length : slots.length;
+  for (int i = 0; i < n; i++) {
+    final ui.Image photo = await _decode(photos[i].buffer.asUint8List());
+    final FrameSlot slot = slots[i];
+    final ui.Rect src = _coverSrc(
+      photo.width.toDouble(),
+      photo.height.toDouble(),
+      slot.width,
+      slot.height,
     );
-  } else {
-    for (int i = 0; i < overlayImages.length; i++) {
-      final ByteData overlayData = overlayImages[i];
-      final ui.Image overlay =
-          await _decodeImageFromList(overlayData.buffer.asUint8List());
-
-      if ((i + 1) < 3) {
-        // row 1
-        if ((i + 1) % colCount == 0) {
-          // column 2
-          startX = overlayWidth + secondColumnLeftSpacing;
-        } else {
-          // column 1
-          startX = firstColumnLeftSpacing;
-        }
-      } else {
-        // row 2
-        startY = overlayHeight + secondRowTopSpacing;
-        if ((i + 1) % colCount == 0) {
-          // column 2
-          startX = overlayWidth + secondColumnLeftSpacing;
-        } else {
-          // column 1
-          startX = firstColumnLeftSpacing;
-        }
-      }
-
-      final double overlayX = startX;
-      final double overlayY = startY;
-
-      // Draw overlay
-      canvas.drawImage(
-        overlay,
-        Offset(overlayX, overlayY),
-        Paint(),
-      );
-    }
+    canvas.drawImageRect(photo, src, slot.rect, paint);
   }
 
-  final ui.Image img = await recorder.endRecording().toImage(
-        maxWidth.toInt(),
-        maxHeight.toInt(),
-      );
-  return img;
-}
+  // Frame on top: opaque areas cover any photo overflow, transparent windows
+  // reveal the photos, and the mascots overlap the photo corners by design.
+  canvas.drawImage(frame, Offset.zero, paint);
 
-Future<ui.Image> _resizeImage(ui.Image image, int width, int height) async {
-  final ui.PictureRecorder recorder = ui.PictureRecorder();
-  final ui.Canvas canvas = ui.Canvas(
-      recorder,
-      Rect.fromPoints(
-          const Offset(0, 0), Offset(width.toDouble(), height.toDouble())));
-
-  final ui.Rect srcRect =
-      Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble());
-  final ui.Rect dstRect =
-      Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble());
-
-  canvas.drawImageRect(image, srcRect, dstRect, Paint());
-
-  final ui.Image resizedImage =
-      await recorder.endRecording().toImage(width, height);
-  return resizedImage;
-}
-
-Future<ByteData> _imageToByteData(ui.Image image) async {
-  final ByteData? byteData =
-      await image.toByteData(format: ui.ImageByteFormat.png);
-  if (byteData == null) {
-    throw StateError('Failed to convert image to PNG byte data');
+  final ui.Image out =
+      await recorder.endRecording().toImage(frame.width, frame.height);
+  final ByteData? data = await out.toByteData(format: ui.ImageByteFormat.png);
+  if (data == null) {
+    throw StateError('Failed to encode the framed image to PNG');
   }
-  return byteData;
+  return data;
 }
 
-Future<ui.Image> _decodeImageFromList(List<int> list) async {
-  return await decodeImageFromList(Uint8List.fromList(list));
+/// Center-crop source rect so a [srcW]x[srcH] image fills [dstW]x[dstH]
+/// (equivalent to BoxFit.cover). When the photo and slot share an aspect ratio
+/// this is a no-op crop.
+ui.Rect _coverSrc(double srcW, double srcH, double dstW, double dstH) {
+  final double scaleW = dstW / srcW;
+  final double scaleH = dstH / srcH;
+  final double scale = scaleW > scaleH ? scaleW : scaleH;
+  final double cropW = dstW / scale;
+  final double cropH = dstH / scale;
+  return ui.Rect.fromLTWH((srcW - cropW) / 2, (srcH - cropH) / 2, cropW, cropH);
+}
+
+Future<ui.Image> _decode(List<int> bytes) async {
+  return decodeImageFromList(Uint8List.fromList(bytes));
 }
