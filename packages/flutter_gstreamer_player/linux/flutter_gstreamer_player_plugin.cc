@@ -111,8 +111,10 @@ static void flutter_gstreamer_player_plugin_handle_method_call(
   } else if (strcmp(method, "dispose") == 0) {
     int32_t player_id =
         fl_value_get_int(fl_value_lookup_string(args, "playerId"));
-    g_frames.erase(player_id);
+    // Stop the pipeline FIRST so no in-flight newSample() writes into the
+    // FrameData we are about to free (that use-after-free also raced dispose).
     g_players->Dispose(player_id);
+    g_frames.erase(player_id);
     response = FL_METHOD_RESPONSE(
         fl_method_success_response_new(fl_value_new_bool(true)));
   } else {

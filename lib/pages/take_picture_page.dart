@@ -164,12 +164,10 @@ class _TakePicturePageState extends State<TakePicturePage>
                   children: [
                     RepaintBoundary(
                       key: cameraKey,
-                      child: _filterIndex == 0
-                          ? _buildCameraWidget()
-                          : ColorFiltered(
-                              colorFilter: kCameraFilters[_filterIndex].filter,
-                              child: _buildCameraWidget(),
-                            ),
+                      child: ColorFiltered(
+                        colorFilter: kCameraFilters[_filterIndex].filter,
+                        child: _buildCameraWidget(),
+                      ),
                     ),
                     if (_takingPicture) _buildOverlay(),
                   ],
