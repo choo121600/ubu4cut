@@ -9,6 +9,7 @@ import 'package:flutter_gstreamer_player/flutter_gstreamer_player.dart';
 import '../controllers/image_controller.dart';
 import '../widgets/booth_scaffold.dart';
 import '../filters/camera_filters.dart';
+import '../frames/booth_frames.dart';
 
 class TakePicturePage extends StatefulWidget {
   const TakePicturePage({super.key});
@@ -19,25 +20,29 @@ class TakePicturePage extends StatefulWidget {
 
 class _TakePicturePageState extends State<TakePicturePage>
     with TickerProviderStateMixin {
-  // Preview (and captured photo) box. Tunable at runtime via env so the framing
-  // can be dialed in without a rebuild — a wider box crops less of the camera's
-  // 4:3 field of view. Large 3:4 portrait default so the live view is prominent.
-  static final double _kPortraitW =
+  // The capture preview shows the real print frame (WYSIWYG): the live camera
+  // fills the target slot with the frame art (border, header, mascots) painted
+  // on top, so what the guest sees is what gets printed. The frame display width
+  // is env-tunable; the height follows the frame's aspect ratio.
+  static final double _kPortraitDispW =
       double.tryParse(Platform.environment['BOOTH_PREVIEW_WIDTH'] ?? '') ??
           660.0;
-  static final double _kPortraitH =
-      double.tryParse(Platform.environment['BOOTH_PREVIEW_HEIGHT'] ?? '') ??
-          880.0;
-  // Landscape single-cut shows the sensor's native 4:3 with no side crop.
-  static final double _kLandscapeW =
+  static final double _kLandscapeDispW =
       double.tryParse(Platform.environment['BOOTH_PREVIEW_LS_WIDTH'] ?? '') ??
-          960.0;
-  static final double _kLandscapeH =
-      double.tryParse(Platform.environment['BOOTH_PREVIEW_LS_HEIGHT'] ?? '') ??
-          720.0;
+          980.0;
 
-  double get kPreviewWidth => _landscape ? _kLandscapeW : _kPortraitW;
-  double get kPreviewHeight => _landscape ? _kLandscapeH : _kPortraitH;
+  BoothFrame get _frame =>
+      resolveBoothFrame(cuts: _selectedType ?? 1, landscape: _landscape);
+  double get _frameNativeW => _landscape ? 1800.0 : 1200.0;
+  double get _frameNativeH => _landscape ? 1200.0 : 1800.0;
+  double get _frameDispW => _landscape ? _kLandscapeDispW : _kPortraitDispW;
+  double get _previewScale => _frameDispW / _frameNativeW;
+  double get _frameDispH => _frameNativeH * _previewScale;
+  double get _slotDispW => _frame.slots.first.width * _previewScale;
+  double get _slotDispH => _frame.slots.first.height * _previewScale;
+
+  Rect _slotDispRect(FrameSlot s) => Rect.fromLTWH(s.left * _previewScale,
+      s.top * _previewScale, s.width * _previewScale, s.height * _previewScale);
 
   final ImageController imageController = Get.put(ImageController());
   final GlobalKey cameraKey = GlobalKey();
@@ -162,38 +167,7 @@ class _TakePicturePageState extends State<TakePicturePage>
           const SizedBox(height: 8),
           // Camera preview, framed. The RepaintBoundary still wraps exactly the
           // camera widget so the captured PNG is unaffected by the frame/clip.
-          Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: Colors.white, width: 4),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.35),
-                  blurRadius: 24,
-                  offset: const Offset(0, 10),
-                ),
-              ],
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(20),
-              child: SizedBox(
-                width: kPreviewWidth,
-                height: kPreviewHeight,
-                child: Stack(
-                  children: [
-                    RepaintBoundary(
-                      key: cameraKey,
-                      child: ColorFiltered(
-                        colorFilter: kCameraFilters[_filterIndex].filter,
-                        child: _buildCameraWidget(),
-                      ),
-                    ),
-                    if (_takingPicture) _buildOverlay(),
-                  ],
-                ),
-              ),
-            ),
-          ),
+          _buildFramedPreview(),
           const SizedBox(height: 28),
           if (_picturesTaken < _selectedType!) ...[
             SizedBox(
@@ -249,13 +223,76 @@ class _TakePicturePageState extends State<TakePicturePage>
     );
   }
 
+  Widget _buildFramedPreview() {
+    final BoothFrame frame = _frame;
+    final int cuts = _selectedType ?? 1;
+    return Container(
+      decoration: BoxDecoration(
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.35),
+            blurRadius: 24,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: SizedBox(
+        width: _frameDispW,
+        height: _frameDispH,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Already-captured shots fill their slots.
+            for (int i = 0; i < _picturesTaken && i < frame.slots.length; i++)
+              Positioned.fromRect(
+                key: ValueKey<String>('shot_$i'),
+                rect: _slotDispRect(frame.slots[i]),
+                child: Image.memory(
+                  imageController.capturedImages[i].buffer.asUint8List(),
+                  fit: BoxFit.cover,
+                  gaplessPlayback: true,
+                ),
+              ),
+            // Live camera fills the current slot. cameraKey (a GlobalKey) keeps
+            // the GstPlayer alive as the slot position moves between shots.
+            if (_picturesTaken < cuts && _picturesTaken < frame.slots.length)
+              Positioned.fromRect(
+                key: const ValueKey<String>('live'),
+                rect: _slotDispRect(frame.slots[_picturesTaken]),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    RepaintBoundary(
+                      key: cameraKey,
+                      child: ColorFiltered(
+                        colorFilter: kCameraFilters[_filterIndex].filter,
+                        child: _buildCameraWidget(),
+                      ),
+                    ),
+                    if (_takingPicture) _buildOverlay(),
+                  ],
+                ),
+              ),
+            // Frame art on top: border, header and mascots overlay the photo
+            // edges through the knocked-out slot windows.
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Image.asset(frame.asset, fit: BoxFit.fill),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildOverlay() {
     return AnimatedOpacity(
       duration: const Duration(milliseconds: 300),
       opacity: _animationController.value,
       child: Container(
-        width: kPreviewWidth,
-        height: kPreviewHeight,
+        width: _slotDispW,
+        height: _slotDispH,
         color: Colors.white,
       ),
     );
@@ -336,8 +373,8 @@ class _TakePicturePageState extends State<TakePicturePage>
   Widget _buildCameraWidget() {
     if (_cameraError != null) {
       return Container(
-        width: kPreviewWidth,
-        height: kPreviewHeight,
+        width: _slotDispW,
+        height: _slotDispH,
         color: Colors.black,
         child: Center(
           child: Column(
@@ -369,8 +406,8 @@ class _TakePicturePageState extends State<TakePicturePage>
 
     if (!_cameraInitialized) {
       return Container(
-        width: kPreviewWidth,
-        height: kPreviewHeight,
+        width: _slotDispW,
+        height: _slotDispH,
         color: Colors.black,
         child: const Center(
           child: Column(
@@ -396,8 +433,8 @@ class _TakePicturePageState extends State<TakePicturePage>
         flipX: true,
         child: GstPlayer(
           pipeline: _getCameraPipeline(),
-          width: kPreviewWidth,
-          height: kPreviewHeight,
+          width: _slotDispW,
+          height: _slotDispH,
         ),
       );
     } catch (e) {
@@ -408,8 +445,8 @@ class _TakePicturePageState extends State<TakePicturePage>
         });
       }
       return Container(
-        width: kPreviewWidth,
-        height: kPreviewHeight,
+        width: _slotDispW,
+        height: _slotDispH,
         color: Colors.black,
         child: Center(
           child: Column(
