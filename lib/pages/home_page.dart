@@ -13,6 +13,11 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   int _selectedType = 1;
+  bool _landscape = false;
+
+  // Passed to the capture page; landscape only applies to the single-cut mode.
+  Map<String, dynamic> get _sessionArgs =>
+      {'cuts': _selectedType, 'landscape': _selectedType == 1 && _landscape};
 
   @override
   void initState() {
@@ -23,7 +28,7 @@ class _HomePageState extends State<HomePage> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         Future.delayed(const Duration(seconds: 2), () {
           if (mounted) {
-            Get.toNamed('/take-picture-page', arguments: _selectedType);
+            Get.toNamed('/take-picture-page', arguments: _sessionArgs);
           }
         });
       });
@@ -64,11 +69,16 @@ class _HomePageState extends State<HomePage> {
                   icon: Icons.grid_view_rounded,
                   label: '4 Cuts',
                   isSelected: _selectedType == 4,
-                  onTap: () => setState(() => _selectedType = 4),
+                  onTap: () => setState(() {
+                    _selectedType = 4;
+                    _landscape = false;
+                  }),
                 ),
               ],
             ),
-            const SizedBox(height: 48),
+            const SizedBox(height: 32),
+            _buildOrientationToggle(),
+            const SizedBox(height: 44),
             _buildStartButton(),
           ],
         ),
@@ -122,7 +132,7 @@ class _HomePageState extends State<HomePage> {
       height: 88,
       child: ElevatedButton.icon(
         onPressed: () {
-          Get.toNamed('/take-picture-page', arguments: _selectedType);
+          Get.toNamed('/take-picture-page', arguments: _sessionArgs);
         },
         icon: const Icon(Icons.camera_alt_rounded, size: 30),
         label: const Text(
@@ -137,6 +147,91 @@ class _HomePageState extends State<HomePage> {
           ),
           elevation: 10,
           shadowColor: kBoothAccentDark.withValues(alpha: 0.6),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildOrientationToggle() {
+    // Only the single-cut frame comes in two orientations.
+    if (_selectedType != 1) return const SizedBox.shrink();
+    return Column(
+      children: [
+        const Text(
+          'Orientation',
+          style: TextStyle(
+            color: Colors.white70,
+            fontSize: 20,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 14),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            _buildOrientationChip(
+              icon: Icons.crop_portrait_rounded,
+              label: 'Portrait',
+              isSelected: !_landscape,
+              onTap: () => setState(() => _landscape = false),
+            ),
+            const SizedBox(width: 20),
+            _buildOrientationChip(
+              icon: Icons.crop_landscape_rounded,
+              label: 'Landscape',
+              isSelected: _landscape,
+              onTap: () => setState(() => _landscape = true),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildOrientationChip({
+    required IconData icon,
+    required String label,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        width: 210,
+        height: 84,
+        decoration: BoxDecoration(
+          color:
+              isSelected ? kBoothAccent : Colors.white.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color:
+                isSelected ? Colors.white : Colors.white.withValues(alpha: 0.4),
+            width: isSelected ? 3 : 2,
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              size: 34,
+              color: Colors.white.withValues(alpha: isSelected ? 1 : 0.85),
+            ),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white.withValues(alpha: isSelected ? 1 : 0.85),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

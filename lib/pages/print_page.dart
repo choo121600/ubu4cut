@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import '../controllers/image_controller.dart';
 import '../helpers/images_overlay_helper.dart';
+import '../frames/booth_frames.dart';
 import '../widgets/booth_scaffold.dart';
 
 // Print media comes from the snap `configure` hook via env
@@ -38,6 +41,7 @@ class PrintPage extends StatefulWidget {
 class _PrintPageState extends State<PrintPage> {
   ByteData? _combinedImageData;
   bool _printing = false;
+  bool _landscape = false;
   final ImageController imageController = Get.find();
 
   @override
@@ -48,18 +52,19 @@ class _PrintPageState extends State<PrintPage> {
 
   void _loadCombinedImage() async {
     try {
-      final ByteData backgroundImage =
-          await rootBundle.load('assets/images/frame_vertical_1.png');
+      final BoothFrame frame = resolveBoothFrame(
+        cuts: imageController.cuts,
+        landscape: imageController.landscape,
+      );
+      _landscape = frame.landscape;
 
-      final List<ByteData> overlayImages = imageController.capturedImages;
+      final ByteData frameImage = await rootBundle.load(frame.asset);
+      final List<ByteData> photos = imageController.capturedImages;
 
-      final ByteData combinedImage = await createOverlayImage(
-        backgroundImage: backgroundImage,
-        overlayImages: overlayImages,
-        firstRowTopSpacing: 226, // row 1 top margin
-        firstColumnLeftSpacing: 60, // column 1 left margin
-        secondColumnLeftSpacing: 15, // column 2 left margin
-        secondRowTopSpacing: 65, // row 2 top margin
+      final ByteData combinedImage = await createFramedImage(
+        frameImage: frameImage,
+        photos: photos,
+        slots: frame.slots,
       );
 
       if (mounted) {
@@ -202,7 +207,12 @@ class _PrintPageState extends State<PrintPage> {
     File? tempFile;
     try {
       // Write the PNG to a temp file ($SNAP_USER_COMMON in the snap, else system temp).
-      final Uint8List imageBytes = _combinedImageData!.buffer.asUint8List();
+      Uint8List imageBytes = _combinedImageData!.buffer.asUint8List();
+      if (_landscape) {
+        // The postcard is fed portrait; rotate the wide composite so it fills
+        // the media, and the guest turns the printed card to view it landscape.
+        imageBytes = await _rotate90cw(imageBytes);
+      }
       final String baseDir =
           Platform.environment['SNAP_USER_COMMON'] ?? Directory.systemTemp.path;
       tempFile =
@@ -251,6 +261,24 @@ class _PrintPageState extends State<PrintPage> {
       if (mounted) setState(() => _printing = false);
     }
     if (printed && mounted) _showMessage('Printed! Take your photo.');
+  }
+
+  /// Rotate a PNG 90° clockwise (1800x1200 landscape -> 1200x1800 portrait).
+  Future<Uint8List> _rotate90cw(Uint8List png) async {
+    final ui.Image img = await decodeImageFromList(png);
+    final ui.PictureRecorder recorder = ui.PictureRecorder();
+    final ui.Canvas canvas = ui.Canvas(recorder);
+    canvas.translate(img.height.toDouble(), 0);
+    canvas.rotate(math.pi / 2);
+    canvas.drawImage(img, Offset.zero, Paint());
+    final ui.Image rotated =
+        await recorder.endRecording().toImage(img.height, img.width);
+    final ByteData? data =
+        await rotated.toByteData(format: ui.ImageByteFormat.png);
+    if (data == null) {
+      throw StateError('Failed to rotate the print image');
+    }
+    return data.buffer.asUint8List();
   }
 
   /// Full-screen blocking overlay shown while printing so a second tap can't
