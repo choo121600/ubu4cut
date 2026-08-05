@@ -226,6 +226,11 @@ class _TakePicturePageState extends State<TakePicturePage>
   Widget _buildFramedPreview() {
     final BoothFrame frame = _frame;
     final int cuts = _selectedType ?? 1;
+    // Keep the live camera at the current slot, clamped so it is NEVER unmounted
+    // mid-session: tearing the GstPlayer down between shots races its streaming
+    // thread and aborts the process (glibc mutex assertion). When every shot is
+    // done it simply sits behind the last captured photo until the page exits.
+    final int currentSlot = _picturesTaken < cuts ? _picturesTaken : (cuts - 1);
     return Container(
       decoration: BoxDecoration(
         boxShadow: [
@@ -242,7 +247,28 @@ class _TakePicturePageState extends State<TakePicturePage>
         child: Stack(
           fit: StackFit.expand,
           children: [
-            // Already-captured shots fill their slots.
+            // Live camera fills the current slot. It stays mounted at a stable
+            // key/index for the whole session, so it never disposes mid-capture;
+            // only its position moves between shots. cameraKey drives capture.
+            Positioned.fromRect(
+              key: const ValueKey<String>('live'),
+              rect: _slotDispRect(frame.slots[currentSlot]),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  RepaintBoundary(
+                    key: cameraKey,
+                    child: ColorFiltered(
+                      colorFilter: kCameraFilters[_filterIndex].filter,
+                      child: _buildCameraWidget(),
+                    ),
+                  ),
+                  if (_takingPicture) _buildOverlay(),
+                ],
+              ),
+            ),
+            // Captured shots are painted on top, covering their slots (and the
+            // live camera once the final slot is filled).
             for (int i = 0; i < _picturesTaken && i < frame.slots.length; i++)
               Positioned.fromRect(
                 key: ValueKey<String>('shot_$i'),
@@ -251,26 +277,6 @@ class _TakePicturePageState extends State<TakePicturePage>
                   imageController.capturedImages[i].buffer.asUint8List(),
                   fit: BoxFit.cover,
                   gaplessPlayback: true,
-                ),
-              ),
-            // Live camera fills the current slot. cameraKey (a GlobalKey) keeps
-            // the GstPlayer alive as the slot position moves between shots.
-            if (_picturesTaken < cuts && _picturesTaken < frame.slots.length)
-              Positioned.fromRect(
-                key: const ValueKey<String>('live'),
-                rect: _slotDispRect(frame.slots[_picturesTaken]),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    RepaintBoundary(
-                      key: cameraKey,
-                      child: ColorFiltered(
-                        colorFilter: kCameraFilters[_filterIndex].filter,
-                        child: _buildCameraWidget(),
-                      ),
-                    ),
-                    if (_takingPicture) _buildOverlay(),
-                  ],
                 ),
               ),
             // Frame art on top: border, header and mascots overlay the photo
