@@ -42,6 +42,7 @@ class _PrintPageState extends State<PrintPage> {
   ByteData? _combinedImageData;
   bool _printing = false;
   bool _landscape = false;
+  int _copies = 1;
   final ImageController imageController = Get.find();
 
   @override
@@ -172,6 +173,8 @@ class _PrintPageState extends State<PrintPage> {
                       ),
                     ),
                     const SizedBox(width: 20),
+                    _buildCopySelector(),
+                    const SizedBox(width: 20),
                     SizedBox(
                       width: 260,
                       height: 84,
@@ -181,7 +184,9 @@ class _PrintPageState extends State<PrintPage> {
                             : _printImage,
                         icon: const Icon(Icons.print_rounded, size: 30),
                         label: Text(
-                          _printing ? 'Printing…' : 'Print',
+                          _printing
+                              ? 'Printing…'
+                              : (_copies > 1 ? 'Print ×$_copies' : 'Print'),
                           style: const TextStyle(
                               fontSize: 24, fontWeight: FontWeight.bold),
                         ),
@@ -202,6 +207,64 @@ class _PrintPageState extends State<PrintPage> {
           ),
           if (_printing) _buildPrintingOverlay(),
         ],
+      ),
+    );
+  }
+
+  /// Compact copies picker (1–4) shown beside Print so guests can grab a few
+  /// prints of the same shot without re-shooting.
+  Widget _buildCopySelector() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Text(
+          'COPIES',
+          style: TextStyle(
+            color: Colors.white54,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 2,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Container(
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: Colors.white24, width: 1),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[for (int n = 1; n <= 4; n++) _copyCell(n)],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _copyCell(int n) {
+    final bool selected = _copies == n;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _printing ? null : () => setState(() => _copies = n),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        width: 46,
+        height: 52,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: selected ? kBoothAccent : Colors.transparent,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Text(
+          '$n',
+          style: TextStyle(
+            color: selected ? Colors.white : Colors.white70,
+            fontSize: 22,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
       ),
     );
   }
@@ -240,6 +303,9 @@ class _PrintPageState extends State<PrintPage> {
       if (_printBorderless) {
         args.addAll(<String>['-o', 'fit-to-page']);
       }
+      if (_copies > 1) {
+        args.addAll(<String>['-n', '$_copies']);
+      }
       args.add(tempFile.path);
 
       final ProcessResult result =
@@ -249,7 +315,7 @@ class _PrintPageState extends State<PrintPage> {
         debugPrint('lp submitted: ${result.stdout}');
         printed = true;
         // Hold the blocking overlay until the print physically finishes.
-        await _waitForPrintToFinish();
+        await _waitForPrintToFinish(_copies);
       } else {
         debugPrint('lp failed (${result.exitCode}): ${result.stderr}');
         _showMessage('Failed to print: ${result.stderr}');
@@ -271,7 +337,9 @@ class _PrintPageState extends State<PrintPage> {
       } catch (_) {}
       if (mounted) setState(() => _printing = false);
     }
-    if (printed && mounted) _showMessage('Printed! Take your photo.');
+    if (printed && mounted) {
+      _showMessage('Printed! Take your photo${_copies > 1 ? 's' : ''}.');
+    }
   }
 
   /// Rotate a PNG 90° clockwise (1800x1200 landscape -> 1200x1800 portrait).
@@ -338,10 +406,10 @@ class _PrintPageState extends State<PrintPage> {
   /// ~45s. Wait until the CUPS queue is idle AND a minimum time has elapsed
   /// (covers the printer finishing after cupsd hands the job off), capped so the
   /// UI never hangs.
-  Future<void> _waitForPrintToFinish() async {
+  Future<void> _waitForPrintToFinish(int copies) async {
     final start = DateTime.now();
     final minWait = Duration(seconds: _printWaitSec);
-    const maxWait = Duration(seconds: 120);
+    final maxWait = Duration(seconds: 60 + copies * 60);
     await Future.delayed(const Duration(seconds: 2)); // let the job register
     while (mounted) {
       final elapsed = DateTime.now().difference(start);
