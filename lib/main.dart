@@ -6,6 +6,7 @@ import 'pages/home_page.dart';
 import 'pages/take_picture_page.dart';
 import 'pages/print_page.dart';
 import 'widgets/tap_guard.dart';
+import 'widgets/booth_scaffold.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -39,6 +40,15 @@ class MyApp extends StatelessWidget {
       // default push animation, and it avoids taps landing mid-transition.
       defaultTransition: Transition.noTransition,
       transitionDuration: Duration.zero,
+      // Persistent opaque backdrop beneath the whole navigator. Without it the
+      // instant route swap leaves a one-frame gap where the transparent page
+      // Scaffolds commit transparent pixels and Ubuntu Frame's own background
+      // flashes through. Painting the brand gradient here every frame keeps a
+      // route change seamless — the same gradient is always on screen.
+      builder: (context, child) => DecoratedBox(
+        decoration: const BoxDecoration(gradient: kBoothGradient),
+        child: child ?? const SizedBox.shrink(),
+      ),
       getPages: [
         GetPage(
           name: '/',
