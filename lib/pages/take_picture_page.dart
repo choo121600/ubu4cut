@@ -384,9 +384,12 @@ class _TakePicturePageState extends State<TakePicturePage>
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) return;
       setState(() {
-        if (_countdown > 0) {
-          _countdown--;
-        } else {
+        // Decrement first, then capture the instant the count hits 0. The old
+        // code captured in the *next* tick after reaching 0, so the number
+        // vanished and the shutter fired a full second later — guests relaxed
+        // their pose during that dead second. Now "1" → shutter is back to back.
+        _countdown--;
+        if (_countdown <= 0) {
           _timer?.cancel();
           _captureAndSaveImage();
           _animationController.forward();
