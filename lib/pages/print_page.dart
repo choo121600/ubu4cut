@@ -82,6 +82,17 @@ class _PrintPageState extends State<PrintPage> {
 
   @override
   Widget build(BuildContext context) {
+    final Size screen = MediaQuery.of(context).size;
+    // Size the preview box to the composite's orientation so a landscape print
+    // fills a wide box instead of being letterboxed inside a tall portrait one.
+    final double previewFrameW = _landscape ? 1800.0 : 1200.0;
+    final double previewFrameH = _landscape ? 1200.0 : 1800.0;
+    final double previewScale = math.min(
+      screen.width * (_landscape ? 0.9 : 0.52) / previewFrameW,
+      screen.height * (_landscape ? 0.42 : 0.6) / previewFrameH,
+    );
+    final double previewW = previewFrameW * previewScale;
+    final double previewH = previewFrameH * previewScale;
     return BoothScaffold(
       showBack: !_printing,
       child: Stack(
@@ -117,8 +128,8 @@ class _PrintPageState extends State<PrintPage> {
                       child: Image.memory(
                         _combinedImageData!.buffer.asUint8List(),
                         fit: BoxFit.contain,
-                        width: MediaQuery.of(context).size.width * 0.5,
-                        height: MediaQuery.of(context).size.height * 0.5,
+                        width: previewW,
+                        height: previewH,
                       ),
                     ),
                   ),

@@ -192,7 +192,7 @@ class _TakePicturePageState extends State<TakePicturePage>
               ),
             ),
             const SizedBox(height: 22),
-            _buildFilterBar(),
+            _buildFilterButton(),
           ],
           if (_picturesTaken >= _selectedType!)
             SizedBox(
@@ -226,6 +226,11 @@ class _TakePicturePageState extends State<TakePicturePage>
   Widget _buildFramedPreview() {
     final BoothFrame frame = _frame;
     final int cuts = _selectedType ?? 1;
+    // Keep the live camera at the current slot, clamped so it is NEVER unmounted
+    // mid-session: tearing the GstPlayer down between shots races its streaming
+    // thread and aborts the process (glibc mutex assertion). When every shot is
+    // done it simply sits behind the last captured photo until the page exits.
+    final int currentSlot = _picturesTaken < cuts ? _picturesTaken : (cuts - 1);
     return Container(
       decoration: BoxDecoration(
         boxShadow: [
@@ -242,7 +247,28 @@ class _TakePicturePageState extends State<TakePicturePage>
         child: Stack(
           fit: StackFit.expand,
           children: [
-            // Already-captured shots fill their slots.
+            // Live camera fills the current slot. It stays mounted at a stable
+            // key/index for the whole session, so it never disposes mid-capture;
+            // only its position moves between shots. cameraKey drives capture.
+            Positioned.fromRect(
+              key: const ValueKey<String>('live'),
+              rect: _slotDispRect(frame.slots[currentSlot]),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  RepaintBoundary(
+                    key: cameraKey,
+                    child: ColorFiltered(
+                      colorFilter: kCameraFilters[_filterIndex].filter,
+                      child: _buildCameraWidget(),
+                    ),
+                  ),
+                  if (_takingPicture) _buildOverlay(),
+                ],
+              ),
+            ),
+            // Captured shots are painted on top, covering their slots (and the
+            // live camera once the final slot is filled).
             for (int i = 0; i < _picturesTaken && i < frame.slots.length; i++)
               Positioned.fromRect(
                 key: ValueKey<String>('shot_$i'),
@@ -251,26 +277,6 @@ class _TakePicturePageState extends State<TakePicturePage>
                   imageController.capturedImages[i].buffer.asUint8List(),
                   fit: BoxFit.cover,
                   gaplessPlayback: true,
-                ),
-              ),
-            // Live camera fills the current slot. cameraKey (a GlobalKey) keeps
-            // the GstPlayer alive as the slot position moves between shots.
-            if (_picturesTaken < cuts && _picturesTaken < frame.slots.length)
-              Positioned.fromRect(
-                key: const ValueKey<String>('live'),
-                rect: _slotDispRect(frame.slots[_picturesTaken]),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    RepaintBoundary(
-                      key: cameraKey,
-                      child: ColorFiltered(
-                        colorFilter: kCameraFilters[_filterIndex].filter,
-                        child: _buildCameraWidget(),
-                      ),
-                    ),
-                    if (_takingPicture) _buildOverlay(),
-                  ],
                 ),
               ),
             // Frame art on top: border, header and mascots overlay the photo
@@ -298,49 +304,71 @@ class _TakePicturePageState extends State<TakePicturePage>
     );
   }
 
-  Widget _buildFilterBar() {
-    // A non-scrolling Wrap, not a horizontal ListView: the chips fit across the
-    // screen, and a scroll view puts a horizontal-drag recognizer in the gesture
-    // arena that steals taps from the chips on the jittery touchscreen (only the
-    // chips felt unresponsive; buttons outside any scrollable were fine).
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Wrap(
-        alignment: WrapAlignment.center,
-        spacing: 12,
-        runSpacing: 12,
-        children: [
-          for (int i = 0; i < kCameraFilters.length; i++) _buildFilterChip(i),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFilterChip(int i) {
-    final bool selected = i == _filterIndex;
+  Widget _buildFilterButton() {
+    // One button instead of a chip strip: each tap advances to the next filter
+    // and the live preview (ColorFiltered above) updates immediately. The strip
+    // also put a horizontal-drag recognizer in the gesture arena that stole taps
+    // on the jittery touchscreen; a single opaque button is far easier to hit.
+    final filter = kCameraFilters[_filterIndex];
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () => setState(() => _filterIndex = i),
+      onTap: () => setState(
+        () => _filterIndex = (_filterIndex + 1) % kCameraFilters.length,
+      ),
       child: Container(
-        height: 72,
-        alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(horizontal: 28),
+        height: 78,
+        constraints: const BoxConstraints(minWidth: 300),
+        padding: const EdgeInsets.symmetric(horizontal: 26),
         decoration: BoxDecoration(
-          color: selected ? kBoothAccent : Colors.white.withValues(alpha: 0.14),
-          borderRadius: BorderRadius.circular(18),
+          color: Colors.white.withValues(alpha: 0.16),
+          borderRadius: BorderRadius.circular(22),
           border: Border.all(
-            color:
-                selected ? Colors.white : Colors.white.withValues(alpha: 0.35),
-            width: selected ? 2 : 1.5,
+            color: Colors.white.withValues(alpha: 0.4),
+            width: 1.5,
           ),
         ),
-        child: Text(
-          kCameraFilters[i].name,
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 24,
-            fontWeight: selected ? FontWeight.bold : FontWeight.w500,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.auto_awesome_rounded,
+                color: kBoothAccent, size: 30),
+            const SizedBox(width: 14),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'FILTER',
+                  style: TextStyle(
+                    color: Colors.white70,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.5,
+                  ),
+                ),
+                Text(
+                  filter.name,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 26,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(width: 20),
+            Text(
+              '${_filterIndex + 1}/${kCameraFilters.length}',
+              style: const TextStyle(
+                color: Colors.white54,
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(width: 8),
+            const Icon(Icons.chevron_right_rounded,
+                color: Colors.white, size: 34),
+          ],
         ),
       ),
     );
@@ -356,9 +384,12 @@ class _TakePicturePageState extends State<TakePicturePage>
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) return;
       setState(() {
-        if (_countdown > 0) {
-          _countdown--;
-        } else {
+        // Decrement first, then capture the instant the count hits 0. The old
+        // code captured in the *next* tick after reaching 0, so the number
+        // vanished and the shutter fired a full second later — guests relaxed
+        // their pose during that dead second. Now "1" → shutter is back to back.
+        _countdown--;
+        if (_countdown <= 0) {
           _timer?.cancel();
           _captureAndSaveImage();
           _animationController.forward();
@@ -492,18 +523,27 @@ class _TakePicturePageState extends State<TakePicturePage>
       //  * Request framerate=40/1: the imx219 binned mode tops out near 37fps
       //    (50/1 stalls) and without an explicit cap libcamera settles at
       //    ~28fps. Measured on-device: 28 -> 37fps, still full FOV.
-      //  * ISP controls run in the sensor/ISP, so they shape BOTH the live
-      //    preview and the captured photo: sharpen + brighten for a crisp,
-      //    bright, iPhone-like base. All runtime-tunable via env so the look can
-      //    be dialed in without a rebuild.
+      //  * ISP controls (sharpness/brightness/exposure/contrast/saturation) are
+      //    OFF by default: the camera stays at libcamera's own defaults (auto
+      //    exposure + its default "reasonable" sharpening) so photos aren't
+      //    over-processed. The look is left to the filters. Set any BOOTH_CAM_*
+      //    env to opt back into a specific override.
       final Map<String, String> env = Platform.environment;
-      final String sharpness = env['BOOTH_CAM_SHARPNESS'] ?? '2.0';
-      final String brightness = env['BOOTH_CAM_BRIGHTNESS'] ?? '0.06';
-      final String ev = env['BOOTH_CAM_EV'] ?? '0.3';
-      final String contrast = env['BOOTH_CAM_CONTRAST'] ?? '1.05';
-      final String saturation = env['BOOTH_CAM_SATURATION'] ?? '1.05';
-      return 'libcamerasrc brightness=$brightness contrast=$contrast '
-          'saturation=$saturation sharpness=$sharpness exposure-value=$ev ! '
+      final List<String> controls = <String>[];
+      void addControl(String prop, String key) {
+        final String? v = env[key]?.trim();
+        if (v != null && v.isNotEmpty) controls.add('$prop=$v');
+      }
+
+      addControl('sharpness', 'BOOTH_CAM_SHARPNESS');
+      addControl('brightness', 'BOOTH_CAM_BRIGHTNESS');
+      addControl('contrast', 'BOOTH_CAM_CONTRAST');
+      addControl('saturation', 'BOOTH_CAM_SATURATION');
+      addControl('exposure-value', 'BOOTH_CAM_EV');
+      final String src = controls.isEmpty
+          ? 'libcamerasrc'
+          : 'libcamerasrc ${controls.join(' ')}';
+      return '$src ! '
           'video/x-raw,format=NV12,width=1640,height=1232,framerate=40/1 ! '
           'videoscale ! video/x-raw,format=NV12,width=640,height=480 ! '
           'videoconvert ! video/x-raw,format=RGBA,width=640,height=480 ! '
