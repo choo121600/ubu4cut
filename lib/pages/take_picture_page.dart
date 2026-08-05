@@ -498,18 +498,27 @@ class _TakePicturePageState extends State<TakePicturePage>
       //  * Request framerate=40/1: the imx219 binned mode tops out near 37fps
       //    (50/1 stalls) and without an explicit cap libcamera settles at
       //    ~28fps. Measured on-device: 28 -> 37fps, still full FOV.
-      //  * ISP controls run in the sensor/ISP, so they shape BOTH the live
-      //    preview and the captured photo: sharpen + brighten for a crisp,
-      //    bright, iPhone-like base. All runtime-tunable via env so the look can
-      //    be dialed in without a rebuild.
+      //  * ISP controls (sharpness/brightness/exposure/contrast/saturation) are
+      //    OFF by default: the camera stays at libcamera's own defaults (auto
+      //    exposure + its default "reasonable" sharpening) so photos aren't
+      //    over-processed. The look is left to the filters. Set any BOOTH_CAM_*
+      //    env to opt back into a specific override.
       final Map<String, String> env = Platform.environment;
-      final String sharpness = env['BOOTH_CAM_SHARPNESS'] ?? '2.0';
-      final String brightness = env['BOOTH_CAM_BRIGHTNESS'] ?? '0.06';
-      final String ev = env['BOOTH_CAM_EV'] ?? '0.3';
-      final String contrast = env['BOOTH_CAM_CONTRAST'] ?? '1.05';
-      final String saturation = env['BOOTH_CAM_SATURATION'] ?? '1.05';
-      return 'libcamerasrc brightness=$brightness contrast=$contrast '
-          'saturation=$saturation sharpness=$sharpness exposure-value=$ev ! '
+      final List<String> controls = <String>[];
+      void addControl(String prop, String key) {
+        final String? v = env[key]?.trim();
+        if (v != null && v.isNotEmpty) controls.add('$prop=$v');
+      }
+
+      addControl('sharpness', 'BOOTH_CAM_SHARPNESS');
+      addControl('brightness', 'BOOTH_CAM_BRIGHTNESS');
+      addControl('contrast', 'BOOTH_CAM_CONTRAST');
+      addControl('saturation', 'BOOTH_CAM_SATURATION');
+      addControl('exposure-value', 'BOOTH_CAM_EV');
+      final String src = controls.isEmpty
+          ? 'libcamerasrc'
+          : 'libcamerasrc ${controls.join(' ')}';
+      return '$src ! '
           'video/x-raw,format=NV12,width=1640,height=1232,framerate=40/1 ! '
           'videoscale ! video/x-raw,format=NV12,width=640,height=480 ! '
           'videoconvert ! video/x-raw,format=RGBA,width=640,height=480 ! '
