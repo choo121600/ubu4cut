@@ -15,10 +15,14 @@ GstPlayer::GstPlayer(const std::vector<std::string>& cmd_arguments) {
 }
 
 GstPlayer::~GstPlayer() {
-  // TODO Should free GStreamers stuff in destructor,
-  // but when implemented, flutter complains something about texture
-  // when closing application
-  // freeGst();
+  // Tear the pipeline down here so destroying a player (Dispose on page exit)
+  // STOPS the GStreamer streaming thread before this object and its FrameData
+  // are freed. Without it the pipeline kept PLAYING after the player was freed,
+  // and newSample() ran against a dangling `this`/sink_ — the "GST_IS_APP_SINK
+  // assertion failed" spam followed by SIGSEGV. The old texture-path concern
+  // that led to commenting this out no longer applies: frames now travel over a
+  // method channel + RawImage, not the FlPixelBufferTexture path.
+  freeGst();
 }
 
 void GstPlayer::onVideo(VideoFrameCallback callback) {
@@ -79,6 +83,11 @@ void GstPlayer::freeGst(void) {
   }
   if (pipeline != nullptr) {
     gst_element_set_state(pipeline, GST_STATE_NULL);
+    // Block until the NULL transition actually completes. For a live source the
+    // state change can be async, so without this wait we could unref while the
+    // streaming thread is still winding down inside newSample() → use-after-free.
+    // Waiting joins that thread first.
+    gst_element_get_state(pipeline, nullptr, nullptr, GST_CLOCK_TIME_NONE);
     gst_object_unref(pipeline);
     pipeline = nullptr;
   }
@@ -90,7 +99,10 @@ void GstPlayer::freeGst(void) {
 
 GstFlowReturn GstPlayer::newSample(GstAppSink *sink, gpointer gSelf) {
   GstPlayer* self = static_cast<GstPlayer*>(gSelf);
-  GstSample* sample = gst_app_sink_pull_sample(GST_APP_SINK(self->sink_));
+  // Pull from the appsink handed to the callback, not self->sink_: during
+  // teardown self->sink_ can be cleared on another thread, and a stale pointer
+  // trips the GST_IS_APP_SINK assertion.
+  GstSample* sample = gst_app_sink_pull_sample(sink);
   if (sample == NULL) {
     return GST_FLOW_OK;
   }

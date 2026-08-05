@@ -192,7 +192,7 @@ class _TakePicturePageState extends State<TakePicturePage>
               ),
             ),
             const SizedBox(height: 22),
-            _buildFilterBar(),
+            _buildFilterButton(),
           ],
           if (_picturesTaken >= _selectedType!)
             SizedBox(
@@ -304,49 +304,71 @@ class _TakePicturePageState extends State<TakePicturePage>
     );
   }
 
-  Widget _buildFilterBar() {
-    // A non-scrolling Wrap, not a horizontal ListView: the chips fit across the
-    // screen, and a scroll view puts a horizontal-drag recognizer in the gesture
-    // arena that steals taps from the chips on the jittery touchscreen (only the
-    // chips felt unresponsive; buttons outside any scrollable were fine).
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Wrap(
-        alignment: WrapAlignment.center,
-        spacing: 12,
-        runSpacing: 12,
-        children: [
-          for (int i = 0; i < kCameraFilters.length; i++) _buildFilterChip(i),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFilterChip(int i) {
-    final bool selected = i == _filterIndex;
+  Widget _buildFilterButton() {
+    // One button instead of a chip strip: each tap advances to the next filter
+    // and the live preview (ColorFiltered above) updates immediately. The strip
+    // also put a horizontal-drag recognizer in the gesture arena that stole taps
+    // on the jittery touchscreen; a single opaque button is far easier to hit.
+    final filter = kCameraFilters[_filterIndex];
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () => setState(() => _filterIndex = i),
+      onTap: () => setState(
+        () => _filterIndex = (_filterIndex + 1) % kCameraFilters.length,
+      ),
       child: Container(
-        height: 72,
-        alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(horizontal: 28),
+        height: 78,
+        constraints: const BoxConstraints(minWidth: 300),
+        padding: const EdgeInsets.symmetric(horizontal: 26),
         decoration: BoxDecoration(
-          color: selected ? kBoothAccent : Colors.white.withValues(alpha: 0.14),
-          borderRadius: BorderRadius.circular(18),
+          color: Colors.white.withValues(alpha: 0.16),
+          borderRadius: BorderRadius.circular(22),
           border: Border.all(
-            color:
-                selected ? Colors.white : Colors.white.withValues(alpha: 0.35),
-            width: selected ? 2 : 1.5,
+            color: Colors.white.withValues(alpha: 0.4),
+            width: 1.5,
           ),
         ),
-        child: Text(
-          kCameraFilters[i].name,
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 24,
-            fontWeight: selected ? FontWeight.bold : FontWeight.w500,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.auto_awesome_rounded,
+                color: kBoothAccent, size: 30),
+            const SizedBox(width: 14),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'FILTER',
+                  style: TextStyle(
+                    color: Colors.white70,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.5,
+                  ),
+                ),
+                Text(
+                  filter.name,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 26,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(width: 20),
+            Text(
+              '${_filterIndex + 1}/${kCameraFilters.length}',
+              style: const TextStyle(
+                color: Colors.white54,
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(width: 8),
+            const Icon(Icons.chevron_right_rounded,
+                color: Colors.white, size: 34),
+          ],
         ),
       ),
     );
