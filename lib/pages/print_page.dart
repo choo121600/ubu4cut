@@ -143,6 +143,8 @@ class _PrintPageState extends State<PrintPage> {
                     ),
                   ),
                 const SizedBox(height: 32),
+                _buildCopySelector(),
+                const SizedBox(height: 24),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -172,8 +174,6 @@ class _PrintPageState extends State<PrintPage> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 20),
-                    _buildCopySelector(),
                     const SizedBox(width: 20),
                     SizedBox(
                       width: 260,
@@ -211,8 +211,8 @@ class _PrintPageState extends State<PrintPage> {
     );
   }
 
-  /// Compact copies picker (1–4) shown beside Print so guests can grab a few
-  /// prints of the same shot without re-shooting.
+  /// Copies picker (1–4) on its own row above the actions, sized big for the
+  /// touchscreen so guests can grab a few prints of the same shot.
   Widget _buildCopySelector() {
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -220,19 +220,19 @@ class _PrintPageState extends State<PrintPage> {
         const Text(
           'COPIES',
           style: TextStyle(
-            color: Colors.white54,
-            fontSize: 12,
+            color: Colors.white70,
+            fontSize: 18,
             fontWeight: FontWeight.w700,
-            letterSpacing: 2,
+            letterSpacing: 3,
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 12),
         Container(
-          padding: const EdgeInsets.all(4),
+          padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
             color: Colors.white.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: Colors.white24, width: 1),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: Colors.white24, width: 1.5),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -250,18 +250,23 @@ class _PrintPageState extends State<PrintPage> {
       onTap: _printing ? null : () => setState(() => _copies = n),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
-        width: 46,
-        height: 52,
+        width: 92,
+        height: 84,
+        margin: const EdgeInsets.symmetric(horizontal: 4),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: selected ? kBoothAccent : Colors.transparent,
-          borderRadius: BorderRadius.circular(14),
+          color: selected ? kBoothAccent : Colors.white.withValues(alpha: 0.06),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: selected ? kBoothAccent : Colors.white24,
+            width: 2,
+          ),
         ),
         child: Text(
           '$n',
           style: TextStyle(
             color: selected ? Colors.white : Colors.white70,
-            fontSize: 22,
+            fontSize: 34,
             fontWeight: FontWeight.bold,
           ),
         ),
