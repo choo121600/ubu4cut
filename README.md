@@ -1,6 +1,8 @@
+
+
 # Ubu4Cut
 
-[![CI](https://github.com/choo121600/flutter-linux-photo-booth/actions/workflows/ci.yml/badge.svg)](https://github.com/choo121600/flutter-linux-photo-booth/actions/workflows/ci.yml)
+[![CI](https://github.com/choo121600/ubu4cut/actions/workflows/ci.yml/badge.svg)](https://github.com/choo121600/ubu4cut/actions/workflows/ci.yml)
 
 **Ubu4Cut** is an Ubuntu-based four-cut (네컷) photo booth for touch kiosks. It ships as a
 single Flutter/GTK **snap** that autostarts under **Ubuntu Frame** on **Ubuntu Core**
